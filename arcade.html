@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mini Arcade 100</title>
+<meta name="claude:search" content="Mini Arcade is a collection of small browser games such as Pong, Breakout, Snake, Tic Tac Toe, memory, math quizzes and trivia. Pick a game from the dark sidebar menu and play it by tapping or with the keyboard.">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);background:#101722}
+html,body{height:100%}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:#101722;color:#e7efff;font:15px Arial,sans-serif}
+button,input{font:inherit}
+button{background:#26364d;color:white;border:1px solid #435774;border-radius:7px;padding:9px;cursor:pointer;touch-action:manipulation}
+button:active{background:#376caa}
+button:disabled{opacity:.5}
+.app{display:flex;height:100%;overflow:hidden}
+aside{flex:0 0 150px;min-height:0;background:#192536;border-right:1px solid #344761;display:flex;flex-direction:column;padding:8px;gap:8px}
+h3{margin:3px 0;color:#8ec5ff}
+#menu{overflow-y:auto;min-height:0;flex:1}
+#menu button{display:block;width:100%;text-align:left;margin:4px 0;font-size:13px}
+#menu button[hidden]{display:none}
+#menu button.active,.primary{background:#2866b9}
+input{background:#202e42;color:white;border:1px solid #536883;border-radius:5px;padding:8px;width:100px}
+#searchGames{width:100%;font-size:13px}
+main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:8px;background:#1d293b;gap:5px}
+#screen{flex:1;min-height:0;overflow:auto;padding:8px}
+.panel{margin:8px auto;text-align:center;width:100%;max-width:600px;padding:12px;background:#192536;border:1px solid #344761;border-radius:12px}
+.controls{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin:8px 0}
+.status{color:#b5d1f4;margin:8px}
+canvas{background:#0a111b;border:1px solid #465975;border-radius:5px;max-width:100%;height:auto;touch-action:none}
+.board{display:grid;gap:5px;margin:auto;max-width:340px}
+.board button{aspect-ratio:1.25;font-size:22px;padding:3px}
+.snake{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.snake canvas{width:65%;min-width:130px}
+.pad{display:grid;grid-template-columns:repeat(3,32px);grid-template-rows:repeat(3,32px);gap:3px}
+.pad button{padding:0;touch-action:none}
+.pad button:nth-child(1){grid-area:1/2}
+.pad button:nth-child(2){grid-area:2/1}
+.pad button:nth-child(3){grid-area:2/3}
+.pad button:nth-child(4){grid-area:3/2}
+@media(max-width:520px){
+aside{flex-basis:105px;padding:6px;gap:5px}
+aside h3{font-size:12px}
+#menu button{font-size:11px;padding:6px}
+#searchGames{font-size:11px;padding:5px}
+.panel{padding:6px}
+header{padding:6px;font-size:13px}
+#screen{padding:5px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<aside>
+<h3>MINI ARCADE</h3>
+<input id="searchGames" type="search" placeholder="Find game...">
+<nav id="menu"></nav>
+</aside>
+<main>
+<header><b id="title">Home</b><button id="music">Music OFF</button></header>
+<section id="screen"><div class="panel">Loading games...</div></section>
+</main>
+</div>
+
+<script>
+window.addEventListener('error',function(e){
+let p=document.createElement('p');
+p.style.color='#ffb5a8';
+p.textContent='Game error: '+e.message;
+document.getElementById('screen').appendChild(p);
+});
+
+(function(){
+const $=id=>document.getElementById(id);
+const rand=n=>Math.floor(Math.random()*n);
+function shuffle(a){
+for(let i=a.length-1;i>0;i--){
+let j=rand(i+1);
+[a[i],a[j]]=[a[j],a[i]];
+}
+return a;
+}
+
+const games=[
+'Home','Tic Tac Toe','Snake','Memory','Rock Paper Scissors',
+'Dice','Guess Number','Clicker','Pong','Breakout','Whack a Mole',
+'Lucky Spin','Coin Flip','Number Wheel','Simon Says','Reaction Test',
+'Color Match','Higher or Lower','Sliding Puzzle','Target Click','Math Rush','Trivia'
+];
+
+const packs=[
+['Pattern','Even or Odd','Sequence Builder','Missing Number','Double It','Triple It'],
+['Memory','Memory Letters','Memory Symbols','Memory Numbers'],
+['Tap','Tap Sprint','Fast Fingers','Tap Counter'],
+['Aim','Target Hunt','Target Rush'],
+['Guess','Guess 20','Guess 50'],
+['Math','Addition Sprint','Subtraction Sprint','Multiplication Sprint','Division Sprint'],
+['Reaction','Quick Reaction']
+];
+const extra=[].concat(...packs.map(p=>p.slice(1)));
+let current='',timers=[],raf=0;
+
+function stop(){
+timers.forEach(t=>{clearInterval(t);clearTimeout(t)});
+timers=[];
+cancelAnimationFrame(raf);
+document.onkeydown=null;
+document.onkeyup=null;
+}
+function every(f,t){
+let id=setInterval(f,t);
+timers.push(id);
+return id;
+}
+function later(f,t){
+let id=setTimeout(f,t);
+timers.push(id);
+return id;
+}
+function show(s){
+$('screen').innerHTML='<div class="panel">'+s+'</div>';
+}
+function status(s){
+if($('status'))$('status').textContent=s;
+}
+function btn(s,f){
+let b=document.createElement('button');
+b.textContent=s;
+b.onclick=f;
+return b;
+}
+function restart(){openGame(current)}
+function controls(){return '<div class="controls" id="controls"></div>'}
+function add(s,f){$('controls').appendChild(btn(s,f))}
+function reset(){add('Restart',restart)}
+function stat(s){return '<div class="status" id="status">'+s+'</div>'}
+function board(n,cols){
+return '<div class="board" style="grid-template-columns:repeat('+cols+',1fr)">'+
+Array.from({length:n},(_,i)=>'<button id="b'+i+'"></button>').join('')+'</div>';
+}
+
+
+function trivia(){
+const questions=[["What is the capital of Japan?",["Tokyo","Seoul","Beijing","Bangkok"],0],["How many sides does a hexagon have?",["Five","Six","Seven","Eight"],1],["Which planet is the largest?",["Mars","Earth","Jupiter","Venus"],2],["What is 12 × 12?",["124","132","140","144"],3],["Which animal is a mammal?",["Shark","Dolphin","Octopus","Trout"],1],["What is the freezing point of water in Celsius?",["0°C","10°C","50°C","100°C"],0],["Which planet is called the Red Planet?",["Saturn","Neptune","Mars","Mercury"],2],["What does a plant absorb through its roots?",["Sunlight","Oxygen only","Sand","Water"],3],["How many days are in a leap year?",["365","366","364","360"],1],["What is the largest ocean?",["Pacific","Atlantic","Indian","Arctic"],0],["What is 81 ÷ 9?",["7","8","9","10"],2],["Which shape has three sides?",["Square","Circle","Rectangle","Triangle"],3],["What is the closest star to Earth?",["Sirius","The Sun","Polaris","Vega"],1],["Which country is Manila in?",["Thailand","Malaysia","Philippines","Indonesia"],2],["What gas do humans need to breathe?",["Oxygen","Helium","Hydrogen","Neon"],0],["How many squares are on a standard chessboard?",["48","56","60","64"],3],["What is the default classic Minecraft character called?",["Alex","Steve","Herobrine","Villager"],1],["Which Minecraft block is used to craft a furnace?",["Glass","Sand","Cobblestone","Wool"],2],["How many faces does a cube have?",["Six","Four","Eight","Twelve"],0],["Which planet is famous for its rings?",["Earth","Mars","Venus","Saturn"],3],["Which instrument usually has 88 keys?",["Guitar","Piano","Flute","Violin"],1],["What is 25 + 37?",["52","60","62","72"],2],["Which animal is known for changing its color?",["Chameleon","Horse","Rabbit","Elephant"],0],["What is the capital of France?",["Rome","Madrid","Berlin","Paris"],3],["Which planet has the most obvious ring system?",["Earth","Saturn","Mars","Venus"],1],["How many minutes are in one hour?",["30","45","60","90"],2],["What does a thermometer measure?",["Temperature","Speed","Distance","Time"],0],["Which bird cannot fly?",["Eagle","Sparrow","Parrot","Penguin"],3],["What is 7 squared?",["42","49","56","64"],1],["What color do you get by mixing red and blue paint?",["Green","Orange","Purple","Yellow"],2]];
+let index=0,score=0,answered=false;
+show('<h2>Trivia Challenge</h2>'+stat('30 questions')+'<div id="triviaArea"></div>'+controls());
+function render(){
+const area=$('triviaArea');
+if(index>=questions.length){
+area.innerHTML='<h2>Trivia complete!</h2><h3>Final score: '+score+'/'+questions.length+'</h3><p>'+Math.round(score/questions.length*100)+'% correct</p>';
+$('controls').innerHTML='';
+add('Play Again',()=>{index=0;score=0;render()});
+add('Home',()=>openGame('Home'));
+return;
+}
+answered=false;
+const q=questions[index];
+area.innerHTML='<p>Question '+(index+1)+' of '+questions.length+' | Score: '+score+'</p><h3>'+q[0]+'</h3><div id="triviaAnswers" class="controls" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr))"></div><p id="triviaFeedback" class="status">Choose an answer.</p>';
+$('controls').innerHTML='';
+q[1].forEach((answer,i)=>{
+const b=btn(answer,()=>{
+if(answered)return;
+answered=true;
+const all=$('triviaAnswers').querySelectorAll('button');
+all.forEach(x=>x.disabled=true);
+all[q[2]].style.background='#258f69';
+if(i===q[2]){score++;$('triviaFeedback').textContent='Correct!';}
+else{b.style.background='#b54858';$('triviaFeedback').textContent='Not quite. Correct answer: '+q[1][q[2]];}
+status('Score: '+score);
+$('controls').innerHTML='';
+add(index===questions.length-1?'See Results':'Next Question',()=>{index++;render()});
+});
+$('triviaAnswers').appendChild(b);
+});
+}
+render();
+}
+
+function openGame(n){
+stop();
+current=n;
+$('title').textContent=n;
+[...$('menu').children].forEach(b=>b.classList.toggle('active',b.textContent===n));
+if(extra.includes(n)){
+let p=packs.find(p=>p.slice(1).includes(n));
+let i=p.indexOf(n)-1;
+switch(p[0]){
+case 'Quiz':quizPlus(i);break;
+case 'Pattern':patternPlus(i);break;
+case 'Memory':memoryPlus(i);break;
+case 'Tap':tapPlus(i);break;
+case 'Aim':aimPlus(i);break;
+case 'Guess':guessPlus(i);break;
+case 'Math':mathPlus(i);break;
+case 'Reaction':reactionPlus(i);break;
+}
+return;
+}
+switch(n){
+case 'Home':
+show('<h2>Mini Arcade</h2><p>Choose from the games in the menu, including a 30-question trivia challenge.</p><p>Select a game from the menu.</p>');
+break;
+case 'Tic Tac Toe':ttt();break;
+case 'Snake':snake();break;
+case 'Memory':memory();break;
+case 'Rock Paper Scissors':rps();break;
+case 'Dice':simple('Roll a die','Roll',()=> 'Rolled '+(rand(6)+1));break;
+case 'Guess Number':guess();break;
+case 'Clicker':clicker();break;
+case 'Pong':paddle(false);break;
+case 'Breakout':paddle(true);break;
+case 'Whack a Mole':mole();break;
+case 'Lucky Spin':wheel(false);break;
+case 'Coin Flip':simple('Flip a coin','Flip',()=>rand(2)?'Heads':'Tails');break;
+case 'Number Wheel':wheel(true);break;
+case 'Simon Says':simon();break;
+case 'Reaction Test':reactionPlus(0);break;
+case 'Color Match':colorMatch();break;
+case 'Higher or Lower':higher();break;
+case 'Sliding Puzzle':slide();break;
+case 'Target Click':aimPlus(0);break;
+case 'Math Rush':mathRush();break;
+case 'Trivia':trivia();break;
+}
+}
+
+games.concat(extra).forEach(n=>$('menu').appendChild(btn(n,()=>openGame(n))));
+
+$('searchGames').oninput=e=>{
+let q=e.target.value.trim().toLowerCase();
+[...$('menu').children].forEach(b=>{
+b.hidden=!b.textContent.toLowerCase().includes(q);
+});
+};
+
+let audio=null,music=false,beat=null,note=0;
+function tone(f,d=.18){
+if(!audio)return;
+let o=audio.createOscillator(),g=audio.createGain();
+o.type='triangle';
+o.frequency.value=f;
+g.gain.setValueAtTime(.035,audio.currentTime);
+g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);
+o.connect(g);
+g.connect(audio.destination);
+o.start();
+o.stop(audio.currentTime+d);
+}
+$('music').onclick=async()=>{
+try{
+if(!audio)audio=new (window.AudioContext||window.webkitAudioContext)();
+await audio.resume();
+music=!music;
+clearInterval(beat);
+$('music').textContent='Music '+(music?'ON':'OFF');
+if(music)beat=setInterval(()=>tone([262,330,392,330,294,349,440,349][note++%8]),260);
+}catch(e){$('music').textContent='Audio unavailable'}
+};
+
+let tttMode='bot';
+function ttt(){
+let a=Array(9).fill(''),done=false,thinking=false,mode=tttMode,player='X';
+const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+show(stat('Your turn (X)')+board(9,3)+controls());
+add(mode==='bot'?'Mode: vs Bot':'Mode: 2 Players',()=>{
+tttMode=mode==='bot'?'local':'bot';
+restart();
+});
+reset();
+function won(p){return wins.some(w=>w.every(i=>a[i]===p))}
+function finish(p){
+if(won(p)){
+done=true;
+status(p==='O'&&mode==='bot'?'Bot wins!':p+' wins!');
+return true;
+}
+if(a.every(Boolean)){done=true;status('Draw!');return true}
+return false;
+}
+function place(i,p){
+a[i]=p;
+$('b'+i).textContent=p;
+$('b'+i).style.color=p==='X'?'#83baff':'#ffb46b';
+}
+function choose(){
+let free=a.map((v,i)=>v?-1:i).filter(i=>i>=0);
+for(let p of ['O','X']){
+for(let i of free){
+a[i]=p;
+let win=won(p);
+a[i]='';
+if(win)return i;
+}
+}
+if(!a[4])return 4;
+return free[rand(free.length)];
+}
+function bot(){
+if(done)return;
+let i=choose();
+if(i===undefined)return;
+place(i,'O');
+thinking=false;
+if(!finish('O'))status('Your turn (X)');
+}
+for(let i=0;i<9;i++){
+$('b'+i).onclick=()=>{
+if(done||thinking||a[i])return;
+place(i,player);
+if(finish(player))return;
+if(mode==='bot'){
+thinking=true;
+status('Bot is thinking...');
+later(bot,300);
+}else{
+player=player==='X'?'O':'X';
+status('Player '+player);
+}
+};
+}
+if(mode==='local')status('Player X');
+}
+
+function snake(){
+show(stat('Score: 0')+
+'<div class="snake"><canvas id="c" width="360" height="240"></canvas><div class="pad" id="pad"></div></div>'+controls());
+let c=$('c'),g=c.getContext('2d');
+let a=[{x:8,y:10},{x:7,y:10},{x:6,y:10}];
+let d=[1,0],next=d,food={x:18,y:10},score=0,run=false,over=false,lock=false,t;
+let dirs=[[0,-1],[-1,0],[1,0],[0,1]];
+function draw(){
+g.fillStyle='#0a111b';
+g.fillRect(0,0,360,240);
+if(food){
+g.fillStyle='#ff6060';
+g.fillRect(food.x*12+1,food.y*12+1,10,10);
+}
+a.forEach((p,i)=>{
+g.fillStyle=i?'#38c879':'#a2ff86';
+g.fillRect(p.x*12+1,p.y*12+1,10,10);
+});
+}
+function steer(v){
+if(!run||lock||v[0]===-d[0]&&v[1]===-d[1])return;
+next=v;
+lock=true;
+}
+function spawn(){
+let free=[];
+for(let y=0;y<20;y++){
+for(let x=0;x<30;x++){
+if(!a.some(p=>p.x===x&&p.y===y))free.push({x,y});
+}
+}
+food=free.length?free[rand(free.length)]:null;
+}
+function step(){
+d=next;
+lock=false;
+let h={x:a[0].x+d[0],y:a[0].y+d[1]};
+let eat=food&&h.x===food.x&&h.y===food.y;
+let body=eat?a:a.slice(0,-1);
+if(h.x<0||h.x>=30||h.y<0||h.y>=20||body.some(p=>p.x===h.x&&p.y===h.y)){
+run=false;
+over=true;
+clearInterval(t);
+status('Game over! Score: '+score);
+$('start').disabled=true;
+return;
+}
+a.unshift(h);
+if(eat){
+score++;
+status('Score: '+score);
+spawn();
+if(!food){
+run=false;
+over=true;
+clearInterval(t);
+status('You win!');
+$('start').disabled=true;
+}
+}else a.pop();
+draw();
+}
+['▲','◀','▶','▼'].forEach((s,i)=>{
+let b=btn(s,()=>{});
+b.setAttribute('aria-label',['Up','Left','Right','Down'][i]);
+b.onpointerdown=e=>{e.preventDefault();steer(dirs[i])};
+$('pad').appendChild(b);
+});
+let b=btn('Start',()=>{
+if(over)return;
+if(run){
+run=false;
+clearInterval(t);
+b.textContent='Resume';
+}else{
+run=true;
+b.textContent='Pause';
+t=every(step,145);
+}
+});
+b.id='start';
+b.className='primary';
+$('controls').appendChild(b);
+reset();
+document.onkeydown=e=>{
+let i=['ArrowUp','ArrowLeft','ArrowRight','ArrowDown'].indexOf(e.key);
+if(i>=0){e.preventDefault();steer(dirs[i])}
+};
+draw();
+}
+
+function memory(){
+memoryPlus(0);
+}
+function rps(){
+show(stat('Choose a move')+controls());
+['Rock','Paper','Scissors'].forEach((s,i)=>add(s,()=>{
+let c=rand(3);
+status('CPU: '+['Rock','Paper','Scissors'][c]+' | '+(i===c?'Draw':(i-c+3)%3===1?'You win!':'CPU wins!'));
+}));
+reset();
+}
+function simple(s,label,fn){
+show(stat(s)+controls());
+add(label,()=>status(fn()));
+reset();
+}
+function guess(){
+guessPlus(9);
+}
+function clicker(){
+let n=0;
+show(stat('Clicks: 0')+controls());
+add('CLICK',()=>status('Clicks: '+(++n)));
+reset();
+}
+function mole(){
+let n=0,active=-1;
+show(stat('Score: 0')+board(9,3)+controls());
+reset();
+function move(){
+if(active>=0)$('b'+active).textContent='';
+active=rand(9);
+$('b'+active).textContent='HIT';
+}
+for(let i=0;i<9;i++){
+$('b'+i).onclick=()=>{
+if(i===active){status('Score: '+(++n));move()}
+};
+}
+move();
+every(move,900);
+}
+
+function wheel(number){
+let values=number?[1,2,3,4,5,6,7,8]:[10,50,20,100,30,200,40,500];
+let points=0,angle=0,spinning=false;
+show(stat(number?'Spin the wheel':'Points: 0')+
+'<div>▼</div><canvas id="wheel" width="260" height="260"></canvas>'+controls());
+let c=$('wheel'),g=c.getContext('2d');
+let colors=['#2874c7','#258f69','#b57b25','#b54858','#7549b9','#198b9d','#b45d28','#4563b7'];
+let seg=Math.PI/4;
+function draw(){
+g.clearRect(0,0,260,260);
+values.forEach((v,i)=>{
+let a=angle+i*seg-Math.PI/2;
+g.beginPath();
+g.moveTo(130,130);
+g.arc(130,130,122,a,a+seg);
+g.closePath();
+g.fillStyle=colors[i];
+g.fill();
+g.save();
+g.translate(130,130);
+g.rotate(a+seg/2);
+g.fillStyle='white';
+g.font='bold 16px Arial';
+g.textAlign='center';
+g.fillText(v,85,5);
+g.restore();
+});
+}
+draw();
+add('SPIN',()=>{
+if(spinning)return;
+spinning=true;
+let start=angle,idx=rand(8);
+let end=Math.ceil(angle/(2*Math.PI))*2*Math.PI+6*Math.PI-(idx+.5)*seg;
+let t=performance.now();
+function anim(now){
+let p=Math.min(1,(now-t)/2400);
+angle=start+(end-start)*(1-Math.pow(1-p,3));
+draw();
+if(p<1)raf=requestAnimationFrame(anim);
+else{
+spinning=false;
+points+=values[idx];
+status(number?'Result: '+values[idx]:'+'+values[idx]+' points | Total: '+points);
+}
+}
+raf=requestAnimationFrame(anim);
+});
+reset();
+}
+
+function simon(){
+let seq=[],input=0,playing=false,started=false;
+show(stat('Press Start')+board(4,2)+controls());
+let colors=['#b94343','#368c5a','#3679b9','#b78a2e'];
+colors.forEach((c,i)=>{
+$('b'+i).style.background=c;
+$('b'+i).textContent=i+1;
+});
+function flash(i){
+$('b'+i).style.filter='brightness(1.8)';
+later(()=>$('b'+i).style.filter='',300);
+}
+function round(){
+playing=true;
+input=0;
+seq.push(rand(4));
+status('Watch: level '+seq.length);
+seq.forEach((v,i)=>later(()=>flash(v),500+i*600));
+later(()=>{playing=false;status('Repeat the sequence')},500+seq.length*600);
+}
+for(let i=0;i<4;i++){
+$('b'+i).onclick=()=>{
+if(!started||playing)return;
+flash(i);
+if(seq[input]!==i){started=false;status('Wrong! Press Start');return}
+input++;
+if(input===seq.length){playing=true;later(round,650)}
+};
+}
+add('Start',()=>{
+if(playing)return;
+seq=[];
+started=true;
+round();
+});
+reset();
+}
+
+function reactionPlus(i){
+let state=0,t=0;
+show(stat('Press Start, then wait for green.')+controls());
+add('Start',()=>{
+if(state)return;
+state=1;
+status('Wait...');
+later(()=>{
+state=2;
+t=performance.now();
+status('TAP NOW!');
+$('hit').style.background='#258f69';
+},1500+rand(3000)+i*100);
+});
+let b=btn('Tap',()=>{
+if(state===1){
+stop();
+state=0;
+status('Too early!');
+}else if(state===2){
+status('Reaction: '+Math.round(performance.now()-t)+' ms');
+state=0;
+b.style.background='';
+}
+});
+b.id='hit';
+$('controls').appendChild(b);
+reset();
+}
+
+function colorMatch(){
+let score=0,colors=['Red','Blue','Green','Yellow'];
+let hex=['#e34b4b','#4b87e3','#42b86b','#e6c63f'],answer=0;
+show(stat('Match the ink color')+'<h2 id="word"></h2>'+controls());
+function next(){
+answer=rand(4);
+$('word').textContent=colors[rand(4)];
+$('word').style.color=hex[answer];
+}
+colors.forEach((c,i)=>add(c,()=>{
+if(i===answer){score++;status('Score: '+score);next()}
+else status('Wrong! Match the ink color.');
+}));
+reset();
+next();
+}
+
+function higher(){
+let n=rand(13)+1,score=0;
+show(stat('Score: 0')+'<h2 id="num">'+n+'</h2>'+controls());
+function pick(up){
+let v=rand(13)+1;
+if(v===n)status('Same number!');
+else if((v>n)===up){score++;status('Correct! Score: '+score)}
+else{score=0;status('Wrong! Score reset')}
+n=v;
+$('num').textContent=n;
+}
+add('Higher',()=>pick(true));
+add('Lower',()=>pick(false));
+reset();
+}
+
+function slide(){
+let a=[1,2,3,4,5,6,7,8,0],empty=8;
+function adjacent(i,j){
+return Math.abs(i%3-j%3)+Math.abs(Math.floor(i/3)-Math.floor(j/3))===1;
+}
+function swap(i){
+[a[i],a[empty]]=[a[empty],a[i]];
+empty=i;
+}
+for(let k=0;k<100;k++){
+let opts=a.map((_,i)=>i).filter(i=>adjacent(i,empty));
+swap(opts[rand(opts.length)]);
+}
+show(stat('Arrange 1 to 8')+board(9,3)+controls());
+reset();
+function draw(){
+a.forEach((v,i)=>{
+$('b'+i).textContent=v||'';
+$('b'+i).onclick=()=>{
+if(adjacent(i,empty)){
+swap(i);
+draw();
+if(a.every((v,j)=>v===(j+1)%9))status('Solved!');
+}
+};
+});
+}
+draw();
+}
+
+function aimPlus(i){
+let n=0,active=0,miss=0;
+show(stat('Score: 0')+board(16,4)+controls());
+reset();
+function move(){
+for(let j=0;j<16;j++){
+$('b'+j).textContent='';
+$('b'+j).style.background='';
+}
+active=rand(16);
+$('b'+active).textContent='X';
+$('b'+active).style.background='#b44b45';
+}
+for(let j=0;j<16;j++){
+$('b'+j).onclick=()=>{
+if(j===active){status('Score: '+(++n));move()}
+else status('Score: '+n+' | Misses: '+(++miss));
+};
+}
+move();
+if(i)every(move,800);
+}
+
+function paddle(bricks){
+show(stat('Press Start. Drag or use arrow keys.')+'<canvas id="pc" width="360" height="300"></canvas>'+controls());
+let c=$('pc'),g=c.getContext('2d');
+let px=145,cpu=145,x,y,vx,vy,run=false,over=false,me=0,bot=0,score=0,lives=3,last=0;
+const W=70,keys={};
+let wall=[];
+if(bricks)for(let r=0;r<4;r++)for(let k=0;k<8;k++)wall.push({x:6+k*44,y:30+r*18});
+function serve(dir){x=180;y=150;vx=(rand(2)?1:-1)*2.5;vy=3*dir}
+function clamp(v){return Math.max(0,Math.min(360-W,v))}
+function end(msg){over=true;run=false;status(msg)}
+function draw(){
+g.clearRect(0,0,360,300);
+g.fillStyle='#8ec5ff';
+g.fillRect(px,282,W,8);
+if(!bricks)g.fillRect(cpu,10,W,8);
+g.fillStyle='#b57b25';
+wall.forEach(b=>g.fillRect(b.x,b.y,40,14));
+g.fillStyle='white';
+g.beginPath();g.arc(x,y,6,0,7);g.fill();
+}
+function bounce(p){vx=(x-(p+W/2))/9}
+function update(dt){
+if(keys.ArrowLeft)px=clamp(px-6*dt);
+if(keys.ArrowRight)px=clamp(px+6*dt);
+x+=vx*dt;y+=vy*dt;
+if(x<6){x=6;vx=Math.abs(vx)}
+if(x>354){x=354;vx=-Math.abs(vx)}
+if(vy>0&&y>=276&&y<=290&&x>=px-6&&x<=px+W+6){y=276;vy=-Math.abs(vy);bounce(px)}
+if(bricks){
+if(y<6){y=6;vy=Math.abs(vy)}
+let i=wall.findIndex(b=>x+6>b.x&&x-6<b.x+40&&y+6>b.y&&y-6<b.y+14);
+if(i>=0){wall.splice(i,1);vy=-vy;status('Score: '+(++score)+' | Lives: '+lives);if(!wall.length)end('You win!')}
+if(y>306){lives--;if(lives){status('Score: '+score+' | Lives: '+lives);serve(-1)}else end('Game over! Score: '+score)}
+}else{
+cpu=clamp(cpu+Math.max(-2.3*dt,Math.min(2.3*dt,x-W/2-cpu)));
+if(vy<0&&y<=24&&y>=10&&x>=cpu-6&&x<=cpu+W+6){y=24;vy=Math.abs(vy);bounce(cpu)}
+if(y>306||y<-6){
+let won=y<0;
+won?me++:bot++;
+status('You '+me+' - '+bot+' CPU');
+if(me===5||bot===5)end((me===5?'You win! ':'CPU wins! ')+me+' - '+bot);
+else serve(won?1:-1);
+}
+}
+}
+function loop(now){
+if(!run)return;
+let dt=Math.min(2,(now-last)/16.7);
+last=now;
+update(Math.max(0,dt));
+draw();
+if(run)raf=requestAnimationFrame(loop);
+}
+let b=btn('Start',()=>{
+if(over)return;
+run=!run;
+b.textContent=run?'Pause':'Resume';
+cancelAnimationFrame(raf);
+if(run){last=performance.now();raf=requestAnimationFrame(loop)}
+});
+b.className='primary';
+$('controls').appendChild(b);
+reset();
+c.onpointerdown=c.onpointermove=e=>{
+let r=c.getBoundingClientRect();
+px=clamp((e.clientX-r.left)*360/r.width-W/2);
+if(!run)draw();
+};
+document.onkeydown=e=>{
+if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();keys[e.key]=true}
+};
+document.onkeyup=e=>{keys[e.key]=false};
+serve(bricks?-1:1);
+draw();
+}
+
+function answerGame(title,make){
+let score=0,ans;
+show(stat('Score: 0')+'<h2 id="q"></h2><input id="ans" type="number" inputmode="numeric">'+controls());
+function next(){let q=make();$('q').textContent=q[0];ans=q[1];$('ans').value=''}
+function check(){
+if($('ans').value==='')return;
+if(Number($('ans').value)===ans){status('Correct! Score: '+(++score));next()}
+else status('Try again. Score: '+score);
+}
+add('Submit',check);
+reset();
+$('ans').onkeydown=e=>{if(e.key==='Enter')check()};
+next();
+}
+
+function mathQuestion(i){
+let a=rand(12)+1,b=rand(12)+1;
+if(i===0)return [a+' + '+b,a+b];
+if(i===1)return [(a+b)+' − '+b,a];
+if(i===2)return [a+' × '+b,a*b];
+return [(a*b)+' ÷ '+b,a];
+}
+function mathPlus(i){answerGame('Math',()=>mathQuestion(i))}
+function mathRush(){answerGame('Math Rush',()=>mathQuestion(rand(4)))}
+
+function patternPlus(i){
+answerGame('Pattern',()=>{
+let n=rand(20)+1,d=rand(5)+2;
+if(i===0)return ['Is '+n+' even or odd? (0 = even, 1 = odd)',n%2];
+if(i===1)return [[n,n+d,n+2*d].join(', ')+', ?',n+3*d];
+if(i===2)return [[n,n+d,'?',n+3*d].join(', '),n+2*d];
+if(i===3)return ['Double '+n,n*2];
+return ['Triple '+n,n*3];
+});
+}
+
+function guessPlus(i){
+let max=i===0?20:i===1?50:100,target=rand(max)+1,tries=0;
+show(stat('Guess from 1 to '+max)+'<input id="ans" type="number" inputmode="numeric">'+controls());
+add('Guess',()=>{
+let v=Number($('ans').value);
+if(!v)return;
+tries++;
+status(v===target?'Correct in '+tries+' tries!':v<target?'Too low':'Too high');
+});
+reset();
+}
+
+function memoryPlus(i){
+const sets=[['A','B','C','D','E','F','G','H'],['★','●','▲','■','♥','♣','♦','♠'],['1','2','3','4','5','6','7','8']];
+let a=shuffle(sets[i].concat(sets[i])),open=[],found=0,moves=0;
+show(stat('Find the pairs')+board(16,4)+controls());
+reset();
+a.forEach((v,j)=>{
+$('b'+j).onclick=()=>{
+let el=$('b'+j);
+if(open.length===2||el.textContent)return;
+el.textContent=v;
+open.push(j);
+if(open.length<2)return;
+moves++;
+if(a[open[0]]===v){open=[];found++;status(found===8?'Solved in '+moves+' moves!':'Pairs: '+found)}
+else later(()=>{open.forEach(k=>$('b'+k).textContent='');open=[]},700);
+};
+});
+}
+
+function tapPlus(i){
+let n=0,left=[10,5,0][i],run=false,done=false;
+show(stat('Press TAP to begin')+controls());
+add('TAP',()=>{
+if(done)return;
+if(!run&&left){
+run=true;
+let id=every(()=>{
+if(--left<=0){clearInterval(id);done=true;status('Time! Taps: '+n)}
+},1000);
+}
+status('Taps: '+(++n));
+});
+reset();
+}
+
+openGame('Home');
+})();
+</script>
+</body>
+</html>
